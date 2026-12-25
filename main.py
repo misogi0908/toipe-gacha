@@ -61,7 +61,7 @@ def draw(table):
     return random.choices(labels, weights=weights, k=1)[0]
 
 def result_line(rarity):
-    return f"{EMOJI[rarity]} **{rarity}**"
+    return EMOJI[rarity]
 
 def guild_settings_or_message(interaction: discord.Interaction):
     if interaction.guild_id is None:
@@ -85,22 +85,18 @@ async def run_gacha(interaction: discord.Interaction, mode: str, count: int, las
             rarity = draw(settings["normal"])
         results.append(rarity)
 
-    lines = [f"**{i + 1}回目**：{result_line(r)}" for i, r in enumerate(results)]
-    counts = {r: results.count(r) for r in ("SSR", "SR", "R", "N")}
-    summary = " / ".join(f"{EMOJI[r]} {counts[r]}" for r in ("SSR", "SR", "R", "N") if counts[r] > 0)
-    title = {
-        "normal": "ガチャ結果",
-        "sr_plus": "SR以上確定ガチャ結果",
-    }[mode]
+    emojis = " ".join(result_line(r) for r in results)
+
     if last_guaranteed:
-        title = "最低保証付き10連ガチャ結果"
-    embed = discord.Embed(title=title, description="\n".join(lines), color=discord.Color.magenta())
-    embed.add_field(name="排出数", value=summary or "なし", inline=False)
-    if last_guaranteed:
-        embed.set_footer(text="10回目はSR以上確定！")
+        title = "🎰 **最低保証付き10連ガチャ結果！**"
     elif mode == "sr_plus":
-        embed.set_footer(text="すべてSR以上確定！")
-    await interaction.response.send_message(embed=embed)
+        title = "🎰 **SR以上確定ガチャ結果！**"
+    elif count == 1:
+        title = "🎰 **ガチャ結果！**"
+    else:
+        title = "🎰 **10連ガチャ結果！**"
+
+    await interaction.response.send_message(title + "\n\n" + emojis)
 
 class ToipeGacha(commands.Bot):
     async def setup_hook(self):
@@ -128,11 +124,11 @@ async def normal_ten(interaction: discord.Interaction):
 async def ten_last_guarantee(interaction: discord.Interaction):
     await run_gacha(interaction, "normal", 10, last_guaranteed=True)
 
-@bot.tree.command(name="SR以上単発", description="SSRまたはSRが確定するガチャを1回引く")
+@bot.tree.command(name="sr以上単発", description="SSRまたはSRが確定するガチャを1回引く")
 async def sr_plus_single(interaction: discord.Interaction):
     await run_gacha(interaction, "sr_plus", 1)
 
-@bot.tree.command(name="SR以上十連", description="10回すべてSSRまたはSR確定のガチャ")
+@bot.tree.command(name="sr以上十連", description="10回すべてSSRまたはSR確定のガチャ")
 async def sr_plus_ten(interaction: discord.Interaction):
     await run_gacha(interaction, "sr_plus", 10)
 
@@ -144,18 +140,39 @@ def sr_rate_text(settings):
     t = settings["sr_plus"]
     return f"SSR：{t['SSR']:g}% / SR：{t['SR']:g}%"
 
+
 @bot.tree.command(name="排出率", description="現在のガチャ排出率を確認")
 async def rates_public(interaction: discord.Interaction):
     settings = guild_settings_or_message(interaction)
+
     if settings is None:
-        await interaction.response.send_message("このコマンドはサーバー内で使用してね！", ephemeral=True)
+        await interaction.response.send_message(
+            "このコマンドはサーバー内で使用してね！",
+            ephemeral=True
+        )
         return
+
     status = "稼働中" if settings.get("enabled", True) else "停止中"
-    embed = discord.Embed(title="トイペガチャ 排出率", color=discord.Color.gold())
-    embed.add_field(name="通常ガチャ", value=normal_rate_text(settings), inline=False)
-    embed.add_field(name="SR以上ガチャ・最低保証枠", value=sr_rate_text(settings), inline=False)
-    embed.add_field(name="稼働状況", value=status, inline=False)
-    await interaction.response.send_message(embed=embed)
+
+    normal_lines = [
+        f"{EMOJI[r]} **{r}**：{settings['normal'][r]:g}%"
+        for r in ("SSR", "SR", "R", "N")
+    ]
+
+    sr_lines = [
+        f"{EMOJI[r]} **{r}**：{settings['sr_plus'][r]:g}%"
+        for r in ("SSR", "SR")
+    ]
+
+    message = (
+        "📊 **現在の排出率**\n"
+        + "\n".join(normal_lines)
+        + "\n\n**SR以上ガチャ・最低保証枠**\n"
+        + "\n".join(sr_lines)
+        + f"\n\n稼働状況：{status}"
+    )
+
+    await interaction.response.send_message(message)
 
 @bot.tree.command(name="確率確認", description="通常ガチャの確率を確認（管理者専用）")
 @admin_only()
@@ -188,7 +205,7 @@ async def change_normal_rates(
     save_all_settings()
     await interaction.response.send_message("通常ガチャの確率を変更したよ！\n" + normal_rate_text(settings), ephemeral=True)
 
-@bot.tree.command(name="SR以上確率変更", description="SR以上ガチャのSSR・SR確率を変更（合計100%・管理者専用）")
+@bot.tree.command(name="sr以上確率変更", description="SR以上ガチャのSSR・SR確率を変更（合計100%・管理者専用）")
 @app_commands.describe(ssr="SSRの確率（%）", sr="SRの確率（%）")
 @admin_only()
 async def change_sr_rates(
